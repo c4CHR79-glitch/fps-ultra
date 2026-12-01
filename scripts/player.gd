@@ -11,20 +11,21 @@ const MOUSE_SENSITIVITY := 0.0018
 
 var camera: Camera3D
 var collision: CollisionShape3D
+var weapon_model: Node3D
 var health := 100.0
 var stamina := 100.0
 var is_dead := false
 var is_crouching := false
 var pitch := 0.0
-var recoil := 0.0
 var fire_cooldown := 0.0
 var reload_time := 0.0
+var bob_time := 0.0
 var magazine := 30
 var reserve_ammo := 120
 var weapon_index := 0
 var weapons := [
-	{"name": "Fusil", "damage": 34.0, "rate": 0.105, "capacity": 30, "reload": 1.8, "spread": 0.014},
-	{"name": "Pistolet", "damage": 48.0, "rate": 0.28, "capacity": 12, "reload": 1.35, "spread": 0.009}
+	{"name": "Fusil", "damage": 34.0, "rate": 0.105, "capacity": 30, "reload": 1.8, "spread": 0.014, "kick": 0.035},
+	{"name": "Pistolet", "damage": 48.0, "rate": 0.28, "capacity": 12, "reload": 1.35, "spread": 0.009, "kick": 0.055}
 ]
 
 func _ready() -> void:
@@ -35,14 +36,15 @@ func _ready() -> void:
 	collision.shape = capsule
 	collision.position.y = 0.9
 	add_child(collision)
-
 	camera = Camera3D.new()
 	camera.position = Vector3(0, 1.58, 0)
 	camera.current = true
 	camera.fov = 78.0
 	add_child(camera)
 
-	# Placeholder weapon silhouette; replace with a licensed model/animation asset later.
+	weapon_model = Node3D.new()
+	weapon_model.position = Vector3(0.27, -0.23, -0.47)
+	camera.add_child(weapon_model)
 	var gun := MeshInstance3D.new()
 	var gun_mesh := BoxMesh.new()
 	gun_mesh.size = Vector3(0.13, 0.15, 0.48)
@@ -52,8 +54,7 @@ func _ready() -> void:
 	gun_material.roughness = 0.36
 	gun_mesh.material = gun_material
 	gun.mesh = gun_mesh
-	gun.position = Vector3(0.27, -0.23, -0.47)
-	camera.add_child(gun)
+	weapon_model.add_child(gun)
 
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_emit_stats()
@@ -63,8 +64,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		rotate_y(-event.relative.x * MOUSE_SENSITIVITY)
 		pitch = clamp(pitch - event.relative.y * MOUSE_SENSITIVITY, deg_to_rad(-82), deg_to_rad(82))
 		camera.rotation.x = pitch
-
-	if event is InputEventKey and event.pressed:
+	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		elif event.keycode == KEY_R:
@@ -76,7 +76,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_switch_weapon(0)
 		elif event.keycode == KEY_2:
 			_switch_weapon(1)
-
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -93,41 +92,38 @@ func _process(delta: float) -> void:
 			magazine += loaded
 			reserve_ammo -= loaded
 			_emit_stats()
-
 	var aiming := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	camera.fov = move_toward(camera.fov, 58.0 if aiming else 78.0, 100.0 * delta)
-	recoil = move_toward(recoil, 0.0, 1.8 * delta)
+	var moving := Vector2(velocity.x, velocity.z).length() > 0.2 and is_on_floor()
+	if moving:
+		bob_time += delta * (13.0 if Input.is_key_pressed(KEY_SHIFT) else 8.0)
+	weapon_model.position.y = move_toward(weapon_model.position.y, -0.23 + (sin(bob_time) * 0.012 if moving else 0.0), delta * 0.2)
+	weapon_model.position.z = move_toward(weapon_model.position.z, -0.47 + (0.18 if reload_time > 0.0 else 0.0), delta * 0.9)
+	weapon_model.rotation.x = move_toward(weapon_model.rotation.x, 0.0, delta * 4.0)
 	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_try_fire(aiming)
-	if Input.is_key_pressed(KEY_R) and reload_time <= 0.0:
-		_start_reload()
 
 func _physics_process(delta: float) -> void:
 	if is_dead:
 		return
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
-
 	is_crouching = Input.is_key_pressed(KEY_CTRL)
 	var wants_sprint := Input.is_key_pressed(KEY_SHIFT) and not is_crouching and stamina > 0.5
 	var input_x := float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_Q))
 	var input_z := float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_Z))
 	var input_dir := Vector2(input_x, input_z).limit_length()
-	var local_direction := Vector3(input_dir.x, 0.0, input_dir.y)
-	var direction := (global_transform.basis * local_direction).normalized()
+	var direction := (global_transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
 	var speed := CROUCH_SPEED if is_crouching else (SPRINT_SPEED if wants_sprint else WALK_SPEED)
 	velocity.x = direction.x * speed
 	velocity.z = direction.z * speed
-
 	if wants_sprint and input_dir.length() > 0.1:
 		stamina = maxf(0.0, stamina - 25.0 * delta)
 	else:
 		stamina = minf(100.0, stamina + 16.0 * delta)
-
 	if Input.is_key_pressed(KEY_SPACE) and is_on_floor() and not is_crouching:
 		velocity.y = 6.5
 	move_and_slide()
-
 	var capsule := collision.shape as CapsuleShape3D
 	var target_height := 1.15 if is_crouching else 1.8
 	capsule.height = move_toward(capsule.height, target_height, 3.5 * delta)
@@ -141,7 +137,6 @@ func _try_fire(aiming: bool) -> void:
 	if magazine <= 0:
 		_start_reload()
 		return
-
 	var weapon: Dictionary = weapons[weapon_index]
 	magazine -= 1
 	fire_cooldown = float(weapon.rate)
@@ -158,10 +153,8 @@ func _try_fire(aiming: bool) -> void:
 		var hit: Object = result.collider
 		if hit.has_method("take_damage"):
 			hit.take_damage(float(weapon.damage))
-
-	recoil = minf(recoil + 0.009, 0.05)
-	pitch = clamp(pitch + recoil, deg_to_rad(-82), deg_to_rad(82))
-	camera.rotation.x = pitch
+	weapon_model.position.z = -0.36
+	weapon_model.rotation.x = -float(weapon.kick)
 	_emit_stats()
 
 func _start_reload() -> void:

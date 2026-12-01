@@ -2,22 +2,31 @@ extends Node3D
 
 const PLAYER_SCRIPT = preload("res://scripts/player.gd")
 const ENEMY_SCRIPT = preload("res://scripts/enemy.gd")
+const DESTRUCTIBLE_SCRIPT = preload("res://scripts/destructible.gd")
 
 var player: CharacterBody3D
 var score := 0
+var map_index := 0
 var score_label: Label
 var health_label: Label
 var stamina_label: Label
 var ammo_label: Label
+var map_label: Label
 var message_label: Label
+
+var map_names := ["Zone industrielle", "Village en ruines", "Base militaire"]
 
 func _ready() -> void:
 	_setup_world()
-	_build_arena()
+	_build_map()
 	_spawn_player()
 	_spawn_enemies()
 	_setup_hud()
 	_update_hud(100.0, 100.0, 30, 120, "Fusil")
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
+		_next_map()
 
 func _setup_world() -> void:
 	var environment_node := WorldEnvironment.new()
@@ -37,24 +46,40 @@ func _setup_world() -> void:
 	sun.shadow_enabled = true
 	add_child(sun)
 
-func _build_arena() -> void:
-	_add_box("Ground", Vector3(36, 0.4, 44), Vector3(0, -0.2, -8), Color(0.20, 0.23, 0.24))
-	_add_box("Back wall", Vector3(36, 5, 0.5), Vector3(0, 2.5, -30), Color(0.24, 0.27, 0.28))
-	_add_box("Left wall", Vector3(0.5, 5, 44), Vector3(-18, 2.5, -8), Color(0.24, 0.27, 0.28))
-	_add_box("Right wall", Vector3(0.5, 5, 44), Vector3(18, 2.5, -8), Color(0.24, 0.27, 0.28))
-	_add_box("Front wall", Vector3(36, 5, 0.5), Vector3(0, 2.5, 14), Color(0.24, 0.27, 0.28))
+func _build_map() -> void:
+	for old_piece in get_tree().get_nodes_in_group("map_geometry"):
+		old_piece.queue_free()
+	_add_box("Sol", Vector3(36, 0.4, 44), Vector3(0, -0.2, -8), Color(0.20, 0.23, 0.24))
+	_add_box("Mur arrière", Vector3(36, 5, 0.5), Vector3(0, 2.5, -30), Color(0.24, 0.27, 0.28))
+	_add_box("Mur gauche", Vector3(0.5, 5, 44), Vector3(-18, 2.5, -8), Color(0.24, 0.27, 0.28))
+	_add_box("Mur droit", Vector3(0.5, 5, 44), Vector3(18, 2.5, -8), Color(0.24, 0.27, 0.28))
+	_add_box("Mur avant", Vector3(36, 5, 0.5), Vector3(0, 2.5, 14), Color(0.24, 0.27, 0.28))
 
-	# Low cover and simple industrial blockout props.
-	_add_box("Concrete cover A", Vector3(4.0, 1.15, 1.0), Vector3(-5.0, 0.575, -4.0), Color(0.36, 0.37, 0.34))
-	_add_box("Concrete cover B", Vector3(1.0, 1.15, 4.0), Vector3(5.0, 0.575, -8.0), Color(0.36, 0.37, 0.34))
-	_add_box("Crate A", Vector3(1.6, 1.6, 1.6), Vector3(-9.0, 0.8, -12.0), Color(0.30, 0.25, 0.18))
-	_add_box("Crate B", Vector3(1.6, 1.6, 1.6), Vector3(9.0, 0.8, -18.0), Color(0.30, 0.25, 0.18))
-	_add_box("Barrier", Vector3(5.0, 0.8, 0.7), Vector3(0, 0.4, -22.0), Color(0.38, 0.35, 0.27))
+	match map_index:
+		0:
+			_add_box("Couverture béton", Vector3(4, 1.15, 1), Vector3(-5, 0.575, -4), Color(0.36, 0.37, 0.34))
+			_add_box("Couverture béton", Vector3(1, 1.15, 4), Vector3(5, 0.575, -8), Color(0.36, 0.37, 0.34))
+			_add_box("Caisse destructible", Vector3(1.6, 1.6, 1.6), Vector3(-9, 0.8, -12), Color(0.42, 0.29, 0.16), true)
+			_add_box("Caisse destructible", Vector3(1.6, 1.6, 1.6), Vector3(9, 0.8, -18), Color(0.42, 0.29, 0.16), true)
+			_add_box("Barricade", Vector3(5, 0.8, 0.7), Vector3(0, 0.4, -22), Color(0.38, 0.35, 0.27))
+		1:
+			_add_box("Mur effondré", Vector3(5, 1.1, 0.7), Vector3(-5, 0.55, -5), Color(0.40, 0.32, 0.27))
+			_add_box("Maison éventrée", Vector3(3.2, 2.5, 2.5), Vector3(6, 1.25, -13), Color(0.32, 0.29, 0.27))
+			_add_box("Débris destructibles", Vector3(2, 1, 1.4), Vector3(-8, 0.5, -17), Color(0.43, 0.35, 0.29), true)
+			_add_box("Mur effondré", Vector3(4, 1.0, 0.7), Vector3(1, 0.5, -24), Color(0.40, 0.32, 0.27))
+		2:
+			_add_box("Conteneur", Vector3(3, 2.5, 7), Vector3(-7, 1.25, -12), Color(0.17, 0.27, 0.27))
+			_add_box("Conteneur", Vector3(3, 2.5, 7), Vector3(7, 1.25, -21), Color(0.22, 0.29, 0.34))
+			_add_box("Barrière", Vector3(5, 1, 0.8), Vector3(0, 0.5, -5), Color(0.34, 0.36, 0.32))
+			_add_box("Caisse destructible", Vector3(1.5, 1.5, 1.5), Vector3(2, 0.75, -16), Color(0.42, 0.29, 0.16), true)
 
-func _add_box(object_name: String, size: Vector3, pos: Vector3, tint: Color) -> void:
+func _add_box(object_name: String, size: Vector3, pos: Vector3, tint: Color, destructible := false) -> void:
 	var body := StaticBody3D.new()
 	body.name = object_name
 	body.position = pos
+	body.add_to_group("map_geometry")
+	if destructible:
+		body.set_script(DESTRUCTIBLE_SCRIPT)
 	add_child(body)
 
 	var mesh_instance := MeshInstance3D.new()
@@ -89,6 +114,7 @@ func _spawn_enemies() -> void:
 		enemy.name = "Hostile"
 		enemy.set_script(ENEMY_SCRIPT)
 		enemy.position = spawn_position
+		enemy.add_to_group("enemies")
 		add_child(enemy)
 		enemy.setup(player)
 		enemy.died.connect(_on_enemy_died)
@@ -96,24 +122,24 @@ func _spawn_enemies() -> void:
 func _setup_hud() -> void:
 	var hud := CanvasLayer.new()
 	add_child(hud)
-
-	score_label = _make_label(hud, "Cibles neutralisées : 0", Vector2(24, 18), 20)
+	score_label = _make_label(hud, "Hostiles neutralisés : 0 / 4", Vector2(24, 18), 20)
 	health_label = _make_label(hud, "Santé : 100", Vector2(24, 48), 18)
 	stamina_label = _make_label(hud, "Endurance : 100%", Vector2(24, 76), 16)
 	ammo_label = _make_label(hud, "Fusil   30 / 120", Vector2(24, 108), 18)
-	_make_label(hud, "ZQSD déplacer  |  Maj sprinter  |  Ctrl s'accroupir  |  Espace sauter", Vector2(24, 0), 15).set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	var controls := hud.get_child(hud.get_child_count() - 1) as Label
-	controls.position = Vector2(24, -34)
-	_make_label(hud, "Clic gauche tirer  |  Clic droit viser  |  R recharger  |  1/2 changer d'arme  |  Échap souris", Vector2(24, -14), 14).set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-
+	map_label = _make_label(hud, "Carte : " + map_names[map_index] + "  (M pour changer)", Vector2(24, 138), 16)
+	var controls := _make_label(hud, "ZQSD déplacer | Maj sprinter | Ctrl s'accroupir | Espace sauter | M changer de carte", Vector2(24, -40), 15)
+	controls.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	controls.position = Vector2(24, -40)
+	var controls2 := _make_label(hud, "Clic gauche tirer | Clic droit viser | R recharger | 1/2 arme | Échap souris", Vector2(24, -18), 14)
+	controls2.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	controls2.position = Vector2(24, -18)
 	var crosshair := _make_label(hud, "+", Vector2.ZERO, 30)
 	crosshair.set_anchors_preset(Control.PRESET_CENTER)
 	crosshair.position = Vector2(-7, -19)
 	crosshair.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-
-	message_label = _make_label(hud, "", Vector2.ZERO, 30)
+	message_label = _make_label(hud, "", Vector2.ZERO, 25)
 	message_label.set_anchors_preset(Control.PRESET_CENTER)
-	message_label.position = Vector2(-170, 45)
+	message_label.position = Vector2(-210, 45)
 	message_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.35))
 
 func _make_label(parent: Node, text: String, pos: Vector2, font_size: int) -> Label:
@@ -133,9 +159,20 @@ func _update_hud(health: float, stamina: float, magazine: int, reserve: int, wea
 
 func _on_enemy_died() -> void:
 	score += 1
-	score_label.text = "Cibles neutralisées : %d" % score
-	if score == 4:
+	score_label.text = "Hostiles neutralisés : %d / 4" % score
+	if score >= 4:
 		message_label.text = "ZONE SÉCURISÉE — R pour rejouer"
 
 func _on_player_died() -> void:
 	message_label.text = "MISSION ÉCHOUÉE — R pour recommencer"
+
+func _next_map() -> void:
+	map_index = (map_index + 1) % map_names.size()
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		enemy.queue_free()
+	_build_map()
+	_spawn_enemies()
+	score = 0
+	map_label.text = "Carte : " + map_names[map_index] + "  (M pour changer)"
+	score_label.text = "Hostiles neutralisés : 0 / 4"
+	message_label.text = ""

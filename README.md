@@ -1,33 +1,32 @@
-# FPS Ultra — prototype jouable Godot 4
+# FPS Ultra — prototype FPS jouable (Godot 4)
 
-Ce dépôt contient un **prototype FPS jouable**, pas un jeu AAA fini. Il utilise des formes et matériaux procéduraux comme placeholders, sans modèles, textures ni sons externes.
+Prototype en cours : le projet fournit une petite arène jouable et des systèmes de base. Les décors/armes/ennemis sont des formes procédurales de remplacement, pas des assets AAA.
 
 ## Lancer
-
 1. Installer Godot 4.
-2. Importer `project.godot` depuis le gestionnaire de projets.
-3. Ouvrir le projet et appuyer sur **F6** (scène) ou **F5** (projet).
+2. Importer `project.godot`.
+3. Lancer avec **F5**.
 
 ## Commandes
-
-- **ZQSD** : déplacement (WASD fonctionne aussi selon la configuration clavier via les touches indiquées dans le script)
-- **Maj** : sprint (consomme l'endurance)
+- **ZQSD** : déplacement
+- **Maj** : sprinter (consomme l'endurance)
 - **Ctrl** : s'accroupir
 - **Espace** : sauter
 - **Clic gauche** : tirer
 - **Clic droit** : viser (ADS)
-- **R** : recharger / recommencer après la fin
-- **1 / 2** : fusil / pistolet
+- **R** : recharger; après défaite, recommencer
+- **1 / 2** : sélectionner fusil / pistolet
+- **M** : changer entre trois blockouts de cartes
 - **Échap** : libérer la souris
 
-## Fonctionnalités du prototype
+## Inclus dans ce prototype
+- Déplacement FPS, visée ADS, recul visuel, bob léger de l'arme, endurance, santé, munitions et rechargement.
+- Fusil et pistolet avec cadence, dégâts, dispersion et capacité distincts.
+- Quatre ennemis avec poursuite, ligne de vue, tir et déplacement latéral/retrait rudimentaires.
+- Trois variantes de carte blockout; quelques caisses/débris sont destructibles par les tirs.
+- HUD, victoire/défaite et redémarrage.
 
-- Arène 3D éclairée avec ombres, couvertures et collisions.
-- Contrôles FPS, visée ADS, recul léger, deux profils d'armes, munitions et rechargement.
-- Santé et endurance avec HUD.
-- Ennemis qui poursuivent le joueur, tirent en ligne de vue et peuvent être neutralisés.
-- Conditions de défaite et de victoire, avec redémarrage.
+## À faire pour la suite
+Ce dépôt ne contient pas encore d'assets 3D/sonores, d'animations d'articulations, d'IA utilisant NavigationAgent3D et couverture tactique, de campagnes/modes, d'effets météo, de destruction physique, ni de multijoueur. Le son réel, les modèles/animations et les cartes détaillées nécessitent des ressources à ajouter et des tests dans Godot. Le multijoueur doit être conçu à part (architecture réseau, réplication, validation serveur, tests) et n'est pas activé dans cette version.
 
-## Limites actuelles
-
-Pas encore de campagne, multijoueur, navigation tactique avancée, animations d'armes, destructibilité, météo, audio spatial, ray tracing ni assets haute résolution. Ces éléments demandent du contenu, des outils et des tests supplémentaires. Le renderer est configuré en Compatibility pour favoriser la compatibilité; le ray tracing n'est pas activé.
+C'est un prototype de départ extensible; il n'est pas réaliste de promettre une qualité AAA complète avec quelques scripts procéduraux.
