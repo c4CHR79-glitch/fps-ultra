@@ -92,7 +92,7 @@ func _spawn_enemies() -> void:
 func _setup_hud() -> void:
 	var hud := CanvasLayer.new()
 	add_child(hud)
-	 score_label = _make_label(hud, "Cibles neutralisées : 0", Vector2(24, 18), 20)
+	score_label = _make_label(hud, "Cibles neutralisées : 0", Vector2(24, 18), 20)
 	health_label = _make_label(hud, "Santé : 100", Vector2(24, 48), 18)
 	stamina_label = _make_label(hud, "Endurance : 100%", Vector2(24, 76), 16)
 	ammo_label = _make_label(hud, "Fusil   30 / 120", Vector2(24, 108), 18)

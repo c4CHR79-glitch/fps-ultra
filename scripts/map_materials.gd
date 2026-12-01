@@ -1,6 +1,7 @@
 extends RefCounted
 
 const TEXTURE_ROOT := "res://assets/textures/"
+const PAVING_STONES := "PavingStones152_4K-JPG_"
 
 static func make_map_material(object_name: String, tint: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -9,33 +10,56 @@ static func make_map_material(object_name: String, tint: Color) -> StandardMater
 
 	var category := _category_for_name(object_name)
 	var folder := TEXTURE_ROOT + category + "/"
-	var albedo := _load_texture(folder + "albedo.jpg")
-	if albedo == null:
-		albedo = _load_texture(folder + "albedo.png")
+	var albedo: Texture2D
+	var normal: Texture2D
+	var roughness_map: Texture2D
+	var ao_map: Texture2D
+	var height_map: Texture2D
+
+	if category == "asphalt":
+		# Support the exact ambientCG PavingStones152 filenames supplied for the floor.
+		albedo = _load_first(folder, [PAVING_STONES + "Color.jpg", "albedo.jpg", "albedo.png"])
+		normal = _load_first(folder, [PAVING_STONES + "NormalGL.jpg", "normal.jpg", "normal.png"])
+		roughness_map = _load_first(folder, [PAVING_STONES + "Roughness.jpg", "roughness.jpg", "roughness.png"])
+		ao_map = _load_first(folder, [PAVING_STONES + "AmbientOcclusion.jpg", "ao.jpg", "ao.png"])
+		height_map = _load_first(folder, [PAVING_STONES + "Displacement.jpg", "height.jpg", "height.png"])
+	else:
+		albedo = _load_first(folder, ["albedo.jpg", "albedo.png"])
+		normal = _load_first(folder, ["normal.jpg", "normal.png"])
+		roughness_map = _load_first(folder, ["roughness.jpg", "roughness.png"])
+		ao_map = _load_first(folder, ["ao.jpg", "ao.png"])
+		height_map = _load_first(folder, ["height.jpg", "height.png"])
+
 	if albedo != null:
 		material.albedo_texture = albedo
 		material.albedo_color = Color.WHITE
-
-	var normal := _load_texture(folder + "normal.jpg")
-	if normal == null:
-		normal = _load_texture(folder + "normal.png")
 	if normal != null:
 		material.normal_enabled = true
 		material.normal_texture = normal
-
-	var roughness_map := _load_texture(folder + "roughness.jpg")
-	if roughness_map == null:
-		roughness_map = _load_texture(folder + "roughness.png")
 	if roughness_map != null:
 		material.roughness_texture = roughness_map
+	if ao_map != null:
+		material.ao_enabled = true
+		material.ao_texture = ao_map
+		material.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	if height_map != null:
+		material.heightmap_enabled = true
+		material.heightmap_texture = height_map
+		material.heightmap_scale = 0.04
+
+	# Repeat the paving texture over the large ground surface instead of stretching it.
+	if category == "asphalt":
+		material.uv1_scale = Vector3(12.0, 12.0, 12.0)
 
 	return material
 
-static func _load_texture(path: String) -> Texture2D:
-	if ResourceLoader.exists(path):
-		var resource: Resource = load(path)
-		if resource is Texture2D:
-			return resource as Texture2D
+static func _load_first(folder: String, filenames: Array[String]) -> Texture2D:
+	for filename in filenames:
+		var path := folder + filename
+		if ResourceLoader.exists(path):
+			var resource: Resource = load(path)
+			if resource is Texture2D:
+				return resource as Texture2D
 	return null
 
 static func _category_for_name(object_name: String) -> String:
