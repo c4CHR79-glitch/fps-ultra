@@ -36,6 +36,8 @@ func _ready() -> void:
 	add_child(body_mesh)
 
 func _physics_process(delta: float) -> void:
+	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		return
 	if not alive or not is_instance_valid(target) or target.is_dead:
 		return
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
@@ -74,7 +76,7 @@ func _has_line_of_sight() -> bool:
 	return not hit.is_empty() and hit.collider == target
 
 func take_damage(amount: float) -> void:
-	if not alive:
+	if not alive or (multiplayer.has_multiplayer_peer() and not multiplayer.is_server()):
 		return
 	health -= amount
 	if health <= 0.0:

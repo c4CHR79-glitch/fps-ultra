@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 signal stats_changed(health: float, stamina: float, magazine: int, reserve: int, weapon_name: String)
+signal shot_requested(origin: Vector3, direction: Vector3, damage: float, weapon_index: int)
 signal died
 
 const GRAVITY := 22.0
@@ -46,7 +47,6 @@ func _ready() -> void:
 	camera.current = true
 	camera.fov = 78.0
 	add_child(camera)
-
 	weapon_model = Node3D.new()
 	weapon_model.position = Vector3(0.27, -0.23, -0.47)
 	camera.add_child(weapon_model)
@@ -60,7 +60,6 @@ func _ready() -> void:
 	gun_mesh.material = gun_material
 	gun.mesh = gun_mesh
 	weapon_model.add_child(gun)
-
 	shot_audio = AudioStreamPlayer3D.new()
 	shot_audio.stream = AUDIO_FACTORY.make_shot()
 	shot_audio.volume_db = -4.0
@@ -70,7 +69,6 @@ func _ready() -> void:
 	reload_audio.stream = AUDIO_FACTORY.make_reload()
 	reload_audio.volume_db = -8.0
 	add_child(reload_audio)
-
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_emit_stats()
 
@@ -120,7 +118,7 @@ func _process(delta: float) -> void:
 	weapon_model.position.z = move_toward(weapon_model.position.z, -0.47 + recoil_offset + (0.08 if reload_time > 0.0 else 0.0), delta * 2.8)
 	weapon_model.rotation.x = move_toward(weapon_model.rotation.x, 0.0, delta * 4.0)
 	recoil_offset = move_toward(recoil_offset, 0.0, delta * 0.42)
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == MOUSE_MODE_CAPTURED:
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_try_fire(aiming)
 
 func _physics_process(delta: float) -> void:
@@ -165,14 +163,7 @@ func _try_fire(aiming: bool) -> void:
 	direction += camera.global_transform.basis.x * randf_range(-spread, spread)
 	direction += camera.global_transform.basis.y * randf_range(-spread, spread)
 	direction = direction.normalized()
-	var origin := camera.global_position
-	var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * 100.0)
-	query.exclude = [get_rid()]
-	var result := get_world_3d().direct_space_state.intersect_ray(query)
-	if not result.is_empty():
-		var hit: Object = result.collider
-		if hit.has_method("take_damage"):
-			hit.take_damage(float(weapon.damage))
+	shot_requested.emit(camera.global_position, direction, float(weapon.damage), weapon_index)
 	shot_audio.play()
 	recoil_offset = minf(recoil_offset + 0.09, 0.22)
 	weapon_model.rotation.x = -float(weapon.kick) * 3.0

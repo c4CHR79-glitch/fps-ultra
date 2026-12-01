@@ -1,34 +1,22 @@
-# FPS Ultra — prototype FPS jouable (Godot 4)
+# FPS Ultra — prototype FPS coop LAN (Godot 4)
 
-Prototype en cours : petite arène jouable, systèmes FPS de base, trois variantes de blockout, et premier mode de connexion LAN expérimental. Les formes sont procédurales; ce n'est pas un jeu AAA fini.
+Prototype coopératif en réseau local : les joueurs coopèrent contre les bots. Pas de PvP dans cette version.
 
 ## Lancer
-1. Installer Godot 4.
-2. Importer `project.godot`.
-3. Lancer avec **F5**.
+1. Installer Godot 4 et importer `project.godot`.
+2. Appuyer sur **F5**.
+3. L'hôte clique **Héberger**; les autres saisissent l'adresse IP LAN de l'hôte et cliquent **Rejoindre**. Autoriser le port UDP **2456** dans le pare-feu local si nécessaire.
 
 ## Commandes
-- **ZQSD** : déplacement
-- **Maj** : sprinter (consomme l'endurance)
-- **Ctrl** : s'accroupir
-- **Espace** : sauter
-- **Clic gauche** : tirer
-- **Clic droit** : viser (ADS)
-- **R** : recharger; après défaite, recommencer
-- **1 / 2** : sélectionner fusil / pistolet
-- **M** : changer entre trois blockouts de cartes
-- **Échap** : libérer la souris
+- **ZQSD** déplacer, **Maj** sprinter, **Ctrl** s'accroupir, **Espace** sauter
+- Clic gauche tirer, clic droit viser, **R** recharger, **1/2** choisir arme
+- **M** changer de carte (demande au serveur), **Échap** libérer la souris
 
-## Réseau LAN (prototype)
-Dans le panneau en haut à droite, un joueur clique **Héberger** et les autres entrent l'adresse IP locale de l'hôte puis cliquent **Rejoindre**. Le port UDP 2456 doit être accessible sur le réseau local et autorisé par le pare-feu.
+## Synchronisation du prototype
+- Positions/orientations et posture des joueurs distants, sons synthétiques de tir et animation visuelle des capsules.
+- Bots simulés sur l'hôte, avec synchronisation périodique de leurs positions et de leur état vivant.
+- Tirs des clients validés par le serveur avec cadence limite et raycast autoritaire contre bots/couvertures destructibles.
+- Carte, score et destructions propagés depuis l'hôte.
 
-Cette première intégration ENet synchronise la présence et la position des capsules des joueurs. Elle ne synchronise pas encore les tirs, dégâts, ennemis, armes, changement de carte, ni les conditions de victoire. Ce n'est pas un système prêt pour Internet/production; il faut ajouter réplication serveur autoritaire, validation complète, interpolation, reconnexion et tests réseau avant de l'exposer à des inconnus.
-
-## Améliorations techniques de cette étape
-- Brouillard atmosphérique et éclairage avec ombres.
-- Sons synthétiques temporaires pour les tirs et le rechargement (pas des enregistrements réalistes).
-- Feedback d'arme avec ADS, recul visuel, balancement à la marche et animation de rechargement simplifiée.
-- Lobby LAN expérimental et capsules distantes.
-
-## Limites / ressources à ajouter
-Le dépôt ne contient pas de modèles 3D haute résolution, textures PBR, enregistrements audio réalistes, rig/animations avancées ni effets AAA. Il faut intégrer des assets avec licences compatibles et remplacer les placeholders. Le renderer actuel est Compatibility pour favoriser la compatibilité; pas de ray tracing activé. Aucun test de build Godot n'a été exécuté dans cette modification.
+## Limites importantes
+Ce code est un prototype pédagogique : les bots attaquent actuellement le joueur local de l'hôte; santé/munitions des coéquipiers, matchmaking, interpolation avancée, prédiction réseau, anti-triche robuste et serveur dédié ne sont pas finalisés. Le mode coop LAN doit être testé avec plusieurs instances Godot sur un même réseau. Les sons restent synthétiques, les capsules et l'arme sont des placeholders, et aucune ressource AAA n'est fournie. Pas de PvP.
