@@ -1,70 +1,192 @@
 extends CharacterBody3D
 
-signal target_hit(target: Node3D)
+signal stats_changed(health: float, stamina: float, magazine: int, reserve: int, weapon_name: String)
+signal died
 
-const MOVE_SPEED := 5.0
-const JUMP_SPEED := 4.5
-const MOUSE_SENSITIVITY := 0.002
-const GRAVITY := 9.8
+const GRAVITY := 22.0
+const WALK_SPEED := 5.2
+const SPRINT_SPEED := 8.0
+const CROUCH_SPEED := 2.8
+const MOUSE_SENSITIVITY := 0.0018
 
 var camera: Camera3D
+var collision: CollisionShape3D
+var health := 100.0
+var stamina := 100.0
+var is_dead := false
+var is_crouching := false
 var pitch := 0.0
+var recoil := 0.0
+var fire_cooldown := 0.0
+var reload_time := 0.0
+var magazine := 30
+var reserve_ammo := 120
+var weapon_index := 0
+var weapons := [
+	{"name": "Fusil", "damage": 34.0, "rate": 0.105, "capacity": 30, "reload": 1.8, "spread": 0.014},
+	{"name": "Pistolet", "damage": 48.0, "rate": 0.28, "capacity": 12, "reload": 1.35, "spread": 0.009}
+]
 
 func _ready() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.34
+	capsule.height = 1.8
+	collision = CollisionShape3D.new()
+	collision.shape = capsule
+	collision.position.y = 0.9
+	add_child(collision)
 
 	camera = Camera3D.new()
-	camera.position = Vector3(0, 0.6, 0)
+	camera.position = Vector3(0, 1.58, 0)
 	camera.current = true
+	camera.fov = 78.0
 	add_child(camera)
 
+	# Placeholder weapon silhouette; replace with a licensed model/animation asset later.
 	var gun := MeshInstance3D.new()
 	var gun_mesh := BoxMesh.new()
-	gun_mesh.size = Vector3(0.12, 0.14, 0.45)
+	gun_mesh.size = Vector3(0.13, 0.15, 0.48)
+	var gun_material := StandardMaterial3D.new()
+	gun_material.albedo_color = Color(0.12, 0.14, 0.15)
+	gun_material.metallic = 0.65
+	gun_material.roughness = 0.36
+	gun_mesh.material = gun_material
 	gun.mesh = gun_mesh
-	gun.position = Vector3(0.25, -0.23, -0.45)
+	gun.position = Vector3(0.27, -0.23, -0.47)
 	camera.add_child(gun)
 
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_emit_stats()
+
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not is_dead:
 		rotate_y(-event.relative.x * MOUSE_SENSITIVITY)
-		pitch = clamp(pitch - event.relative.y * MOUSE_SENSITIVITY, deg_to_rad(-85), deg_to_rad(85))
+		pitch = clamp(pitch - event.relative.y * MOUSE_SENSITIVITY, deg_to_rad(-82), deg_to_rad(82))
 		camera.rotation.x = pitch
 
-	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-				_shoot()
+	if event is InputEventKey and event.pressed:
+		if event.keycode == KEY_ESCAPE:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		elif event.keycode == KEY_R:
+			if is_dead:
+				get_tree().reload_current_scene()
 			else:
-				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+				_start_reload()
+		elif event.keycode == KEY_1:
+			_switch_weapon(0)
+		elif event.keycode == KEY_2:
+			_switch_weapon(1)
 
-	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _process(delta: float) -> void:
+	if is_dead:
+		return
+	fire_cooldown = maxf(0.0, fire_cooldown - delta)
+	if reload_time > 0.0:
+		reload_time -= delta
+		if reload_time <= 0.0:
+			var needed := int(weapons[weapon_index].capacity) - magazine
+			var loaded := mini(needed, reserve_ammo)
+			magazine += loaded
+			reserve_ammo -= loaded
+			_emit_stats()
+
+	var aiming := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	camera.fov = move_toward(camera.fov, 58.0 if aiming else 78.0, 100.0 * delta)
+	recoil = move_toward(recoil, 0.0, 1.8 * delta)
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_try_fire(aiming)
+	if Input.is_key_pressed(KEY_R) and reload_time <= 0.0:
+		_start_reload()
 
 func _physics_process(delta: float) -> void:
+	if is_dead:
+		return
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
 
+	is_crouching = Input.is_key_pressed(KEY_CTRL)
+	var wants_sprint := Input.is_key_pressed(KEY_SHIFT) and not is_crouching and stamina > 0.5
 	var input_x := float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_Q))
 	var input_z := float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_Z))
 	var input_dir := Vector2(input_x, input_z).limit_length()
+	var local_direction := Vector3(input_dir.x, 0.0, input_dir.y)
+	var direction := (global_transform.basis * local_direction).normalized()
+	var speed := CROUCH_SPEED if is_crouching else (SPRINT_SPEED if wants_sprint else WALK_SPEED)
+	velocity.x = direction.x * speed
+	velocity.z = direction.z * speed
 
-	var direction := (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
-	velocity.x = direction.x * MOVE_SPEED
-	velocity.z = direction.z * MOVE_SPEED
+	if wants_sprint and input_dir.length() > 0.1:
+		stamina = maxf(0.0, stamina - 25.0 * delta)
+	else:
+		stamina = minf(100.0, stamina + 16.0 * delta)
 
-	if Input.is_key_pressed(KEY_SPACE) and is_on_floor():
-		velocity.y = JUMP_SPEED
-
+	if Input.is_key_pressed(KEY_SPACE) and is_on_floor() and not is_crouching:
+		velocity.y = 6.5
 	move_and_slide()
 
-func _shoot() -> void:
-	var origin := camera.global_position
-	var end := origin + (-camera.global_transform.basis.z * 100.0)
-	var query := PhysicsRayQueryParameters3D.create(origin, end)
-	var result := get_world_3d().direct_space_state.intersect_ray(query)
+	var capsule := collision.shape as CapsuleShape3D
+	var target_height := 1.15 if is_crouching else 1.8
+	capsule.height = move_toward(capsule.height, target_height, 3.5 * delta)
+	collision.position.y = capsule.height * 0.5
+	camera.position.y = move_toward(camera.position.y, 1.0 if is_crouching else 1.58, 3.5 * delta)
+	_emit_stats()
 
-	if result and result.collider is Node3D:
-		var hit_object := result.collider as Node3D
-		if hit_object.has_meta("is_target"):
-			target_hit.emit(hit_object)
+func _try_fire(aiming: bool) -> void:
+	if is_dead or reload_time > 0.0 or fire_cooldown > 0.0:
+		return
+	if magazine <= 0:
+		_start_reload()
+		return
+
+	var weapon: Dictionary = weapons[weapon_index]
+	magazine -= 1
+	fire_cooldown = float(weapon.rate)
+	var spread := float(weapon.spread) * (0.38 if aiming else 1.0)
+	var direction := -camera.global_transform.basis.z
+	direction += camera.global_transform.basis.x * randf_range(-spread, spread)
+	direction += camera.global_transform.basis.y * randf_range(-spread, spread)
+	direction = direction.normalized()
+	var origin := camera.global_position
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * 100.0)
+	query.exclude = [get_rid()]
+	var result := get_world_3d().direct_space_state.intersect_ray(query)
+	if not result.is_empty():
+		var hit: Object = result.collider
+		if hit.has_method("take_damage"):
+			hit.take_damage(float(weapon.damage))
+
+	recoil = minf(recoil + 0.009, 0.05)
+	pitch = clamp(pitch + recoil, deg_to_rad(-82), deg_to_rad(82))
+	camera.rotation.x = pitch
+	_emit_stats()
+
+func _start_reload() -> void:
+	if reload_time > 0.0 or magazine >= int(weapons[weapon_index].capacity) or reserve_ammo <= 0 or is_dead:
+		return
+	reload_time = float(weapons[weapon_index].reload)
+
+func _switch_weapon(index: int) -> void:
+	if index == weapon_index or index < 0 or index >= weapons.size() or is_dead:
+		return
+	weapon_index = index
+	magazine = mini(magazine, int(weapons[weapon_index].capacity))
+	reload_time = 0.0
+	_emit_stats()
+
+func take_damage(amount: float) -> void:
+	if is_dead:
+		return
+	health = maxf(0.0, health - amount)
+	_emit_stats()
+	if health <= 0.0:
+		is_dead = true
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		died.emit()
+
+func _emit_stats() -> void:
+	if is_inside_tree():
+		stats_changed.emit(health, stamina, magazine, reserve_ammo, str(weapons[weapon_index].name))
