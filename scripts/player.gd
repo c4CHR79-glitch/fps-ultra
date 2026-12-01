@@ -10,10 +10,11 @@ const SPRINT_SPEED := 8.0
 const CROUCH_SPEED := 2.8
 const MOUSE_SENSITIVITY := 0.0018
 const AUDIO_FACTORY = preload("res://scripts/audio_factory.gd")
+const VIEWMODEL_SCRIPT = preload("res://scripts/viewmodel.gd")
 
 var camera: Camera3D
 var collision: CollisionShape3D
-var weapon_model: Node3D
+var weapon_viewmodel: Node3D
 var shot_audio: AudioStreamPlayer3D
 var reload_audio: AudioStreamPlayer3D
 var health := 100.0
@@ -24,7 +25,6 @@ var pitch := 0.0
 var fire_cooldown := 0.0
 var reload_time := 0.0
 var bob_time := 0.0
-var recoil_offset := 0.0
 var network_sync_timer := 0.0
 var magazine := 30
 var reserve_ammo := 120
@@ -42,24 +42,18 @@ func _ready() -> void:
 	collision.shape = capsule
 	collision.position.y = 0.9
 	add_child(collision)
+
 	camera = Camera3D.new()
 	camera.position = Vector3(0, 1.58, 0)
 	camera.current = true
 	camera.fov = 78.0
 	add_child(camera)
-	weapon_model = Node3D.new()
-	weapon_model.position = Vector3(0.27, -0.23, -0.47)
-	camera.add_child(weapon_model)
-	var gun := MeshInstance3D.new()
-	var gun_mesh := BoxMesh.new()
-	gun_mesh.size = Vector3(0.13, 0.15, 0.48)
-	var gun_material := StandardMaterial3D.new()
-	gun_material.albedo_color = Color(0.12, 0.14, 0.15)
-	gun_material.metallic = 0.65
-	gun_material.roughness = 0.36
-	gun_mesh.material = gun_material
-	gun.mesh = gun_mesh
-	weapon_model.add_child(gun)
+
+	weapon_viewmodel = Node3D.new()
+	weapon_viewmodel.set_script(VIEWMODEL_SCRIPT)
+	weapon_viewmodel.setup_viewmodel(1)
+	camera.add_child(weapon_viewmodel)
+
 	shot_audio = AudioStreamPlayer3D.new()
 	shot_audio.stream = AUDIO_FACTORY.make_shot()
 	shot_audio.volume_db = -4.0
@@ -69,6 +63,7 @@ func _ready() -> void:
 	reload_audio.stream = AUDIO_FACTORY.make_reload()
 	reload_audio.volume_db = -8.0
 	add_child(reload_audio)
+
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_emit_stats()
 
@@ -108,16 +103,8 @@ func _process(delta: float) -> void:
 	var aiming := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	camera.fov = move_toward(camera.fov, 58.0 if aiming else 78.0, 100.0 * delta)
 	var moving := Vector2(velocity.x, velocity.z).length() > 0.2 and is_on_floor()
-	if moving:
-		bob_time += delta * (13.0 if Input.is_key_pressed(KEY_SHIFT) else 8.0)
-	var ads_x := 0.13 if aiming else 0.27
-	var ads_y := -0.18 if aiming else -0.23
-	var reload_drop := 0.2 * sin((1.8 - reload_time) * 4.0) if reload_time > 0.0 else 0.0
-	weapon_model.position.x = move_toward(weapon_model.position.x, ads_x, delta * 1.7)
-	weapon_model.position.y = move_toward(weapon_model.position.y, ads_y + (sin(bob_time) * 0.012 if moving else 0.0) + reload_drop, delta * 1.7)
-	weapon_model.position.z = move_toward(weapon_model.position.z, -0.47 + recoil_offset + (0.08 if reload_time > 0.0 else 0.0), delta * 2.8)
-	weapon_model.rotation.x = move_toward(weapon_model.rotation.x, 0.0, delta * 4.0)
-	recoil_offset = move_toward(recoil_offset, 0.0, delta * 0.42)
+	if weapon_viewmodel and weapon_viewmodel.has_method("set_movement"):
+		weapon_viewmodel.set_movement(moving, Input.is_key_pressed(KEY_SHIFT), is_crouching, aiming)
 	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_try_fire(aiming)
 
@@ -164,15 +151,17 @@ func _try_fire(aiming: bool) -> void:
 	direction += camera.global_transform.basis.y * randf_range(-spread, spread)
 	direction = direction.normalized()
 	shot_requested.emit(camera.global_position, direction, float(weapon.damage), weapon_index)
+	if weapon_viewmodel and weapon_viewmodel.has_method("play_fire"):
+		weapon_viewmodel.play_fire()
 	shot_audio.play()
-	recoil_offset = minf(recoil_offset + 0.09, 0.22)
-	weapon_model.rotation.x = -float(weapon.kick) * 3.0
 	_emit_stats()
 
 func _start_reload() -> void:
 	if reload_time > 0.0 or magazine >= int(weapons[weapon_index].capacity) or reserve_ammo <= 0 or is_dead:
 		return
 	reload_time = float(weapons[weapon_index].reload)
+	if weapon_viewmodel and weapon_viewmodel.has_method("play_reload"):
+		weapon_viewmodel.play_reload()
 	reload_audio.play()
 
 func _switch_weapon(index: int) -> void:
@@ -181,6 +170,8 @@ func _switch_weapon(index: int) -> void:
 	weapon_index = index
 	magazine = mini(magazine, int(weapons[weapon_index].capacity))
 	reload_time = 0.0
+	if weapon_viewmodel and weapon_viewmodel.has_method("set_weapon"):
+		weapon_viewmodel.set_weapon("rifle" if index == 0 else "pistol")
 	_emit_stats()
 
 func take_damage(amount: float) -> void:
