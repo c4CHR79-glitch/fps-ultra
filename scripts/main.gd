@@ -3,6 +3,7 @@ extends Node3D
 const PLAYER_SCRIPT = preload("res://scripts/player.gd")
 const ENEMY_SCRIPT = preload("res://scripts/enemy.gd")
 const DESTRUCTIBLE_SCRIPT = preload("res://scripts/destructible.gd")
+const NET_PORT := 2456
 
 var player: CharacterBody3D
 var score := 0
@@ -13,7 +14,10 @@ var stamina_label: Label
 var ammo_label: Label
 var map_label: Label
 var message_label: Label
-
+var network_status: Label
+var ip_input: LineEdit
+var avatars: Dictionary = {}
+var last_peer_positions: Dictionary = {}
 var map_names := ["Zone industrielle", "Village en ruines", "Base militaire"]
 
 func _ready() -> void:
@@ -22,11 +26,24 @@ func _ready() -> void:
 	_spawn_player()
 	_spawn_enemies()
 	_setup_hud()
+	_setup_network_ui()
 	_update_hud(100.0, 100.0, 30, 120, "Fusil")
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(_on_connected_to_server)
+	multiplayer.connection_failed.connect(_on_connection_failed)
+	multiplayer.server_disconnected.connect(_on_server_disconnected)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
 		_next_map()
+
+func _process(_delta: float) -> void:
+	if is_instance_valid(player) and multiplayer.has_multiplayer_peer():
+		player.network_sync_timer += _delta
+		if player.network_sync_timer >= 0.08:
+			player.network_sync_timer = 0.0
+			_submit_position(multiplayer.get_unique_id(), player.global_position, player.rotation.y)
 
 func _setup_world() -> void:
 	var environment_node := WorldEnvironment.new()
@@ -36,6 +53,9 @@ func _setup_world() -> void:
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.48, 0.56, 0.68)
 	environment.ambient_light_energy = 0.65
+	environment.fog_enabled = true
+	environment.fog_light_color = Color(0.32, 0.39, 0.46)
+	environment.fog_density = 0.006
 	environment_node.environment = environment
 	add_child(environment_node)
 
@@ -54,7 +74,6 @@ func _build_map() -> void:
 	_add_box("Mur gauche", Vector3(0.5, 5, 44), Vector3(-18, 2.5, -8), Color(0.24, 0.27, 0.28))
 	_add_box("Mur droit", Vector3(0.5, 5, 44), Vector3(18, 2.5, -8), Color(0.24, 0.27, 0.28))
 	_add_box("Mur avant", Vector3(36, 5, 0.5), Vector3(0, 2.5, 14), Color(0.24, 0.27, 0.28))
-
 	match map_index:
 		0:
 			_add_box("Couverture béton", Vector3(4, 1.15, 1), Vector3(-5, 0.575, -4), Color(0.36, 0.37, 0.34))
@@ -81,7 +100,6 @@ func _add_box(object_name: String, size: Vector3, pos: Vector3, tint: Color, des
 	if destructible:
 		body.set_script(DESTRUCTIBLE_SCRIPT)
 	add_child(body)
-
 	var mesh_instance := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
 	mesh.size = size
@@ -91,7 +109,6 @@ func _add_box(object_name: String, size: Vector3, pos: Vector3, tint: Color, des
 	mesh.material = material
 	mesh_instance.mesh = mesh
 	body.add_child(mesh_instance)
-
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = size
@@ -142,6 +159,37 @@ func _setup_hud() -> void:
 	message_label.position = Vector2(-210, 45)
 	message_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.35))
 
+func _setup_network_ui() -> void:
+	var panel := PanelContainer.new()
+	panel.position = Vector2(-310, 18)
+	panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	panel.custom_minimum_size = Vector2(290, 0)
+	var column := VBoxContainer.new()
+	panel.add_child(column)
+	var title := Label.new()
+	title.text = "PARTIE LAN — déplacement partagé"
+	column.add_child(title)
+	ip_input = LineEdit.new()
+	ip_input.placeholder_text = "IP de l'hôte (ex. 192.168.1.20)"
+	ip_input.text = "127.0.0.1"
+	column.add_child(ip_input)
+	var host_button := Button.new()
+	host_button.text = "Héberger (port 2456)"
+	host_button.pressed.connect(_host_game)
+	column.add_child(host_button)
+	var join_button := Button.new()
+	join_button.text = "Rejoindre"
+	join_button.pressed.connect(_join_game)
+	column.add_child(join_button)
+	var leave_button := Button.new()
+	leave_button.text = "Déconnecter"
+	leave_button.pressed.connect(_leave_game)
+	column.add_child(leave_button)
+	network_status = Label.new()
+	network_status.text = "Mode solo"
+	column.add_child(network_status)
+	get_tree().root.get_node("Main").add_child(panel)
+
 func _make_label(parent: Node, text: String, pos: Vector2, font_size: int) -> Label:
 	var label := Label.new()
 	label.text = text
@@ -176,3 +224,124 @@ func _next_map() -> void:
 	map_label.text = "Carte : " + map_names[map_index] + "  (M pour changer)"
 	score_label.text = "Hostiles neutralisés : 0 / 4"
 	message_label.text = ""
+
+func _host_game() -> void:
+	var peer := ENetMultiplayerPeer.new()
+	var error := peer.create_server(NET_PORT, 8)
+	if error != OK:
+		network_status.text = "Échec création serveur : %s" % error_string(error)
+		return
+	multiplayer.multiplayer_peer = peer
+	network_status.text = "Hôte LAN actif — port %d" % NET_PORT
+	add_network_player(multiplayer.get_unique_id())
+
+func _join_game() -> void:
+	var peer := ENetMultiplayerPeer.new()
+	var address := ip_input.text.strip_edges()
+	if address.is_empty():
+		address = "127.0.0.1"
+	var error := peer.create_client(address, NET_PORT)
+	if error != OK:
+		network_status.text = "Échec connexion : %s" % error_string(error)
+		return
+	multiplayer.multiplayer_peer = peer
+	network_status.text = "Connexion à %s…" % address
+
+func _leave_game() -> void:
+	if multiplayer.has_multiplayer_peer():
+		multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	for peer_id in avatars.keys():
+		_remove_avatar(int(peer_id))
+	network_status.text = "Mode solo"
+
+func _on_peer_connected(peer_id: int) -> void:
+	if multiplayer.is_server():
+		rpc("add_network_player", peer_id)
+
+func _on_peer_disconnected(peer_id: int) -> void:
+	if multiplayer.is_server():
+		rpc("remove_network_player", peer_id)
+
+func _on_connected_to_server() -> void:
+	network_status.text = "Connecté — en attente des joueurs"
+	_request_player_snapshot.rpc_id(1)
+
+func _on_connection_failed() -> void:
+	network_status.text = "Connexion échouée. Vérifie l'IP, le port et le pare-feu."
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+
+func _on_server_disconnected() -> void:
+	_leave_game()
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_player_snapshot() -> void:
+	if not multiplayer.is_server():
+		return
+	var requester := multiplayer.get_remote_sender_id()
+	for peer_id in avatars.keys():
+		rpc_id(requester, "add_network_player", int(peer_id))
+
+@rpc("authority", "call_local", "reliable")
+func add_network_player(peer_id: int) -> void:
+	if avatars.has(peer_id):
+		return
+	var avatar := Node3D.new()
+	avatar.name = "Remote_%d" % peer_id
+	avatar.position = Vector3(float(peer_id % 3) * 1.4 - 1.4, 0, 6)
+	var mesh_node := MeshInstance3D.new()
+	var capsule := CapsuleMesh.new()
+	capsule.radius = 0.38
+	capsule.height = 1.8
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.15, 0.55, 0.72) if peer_id != 1 else Color(0.72, 0.5, 0.16)
+	material.roughness = 0.8
+	capsule.material = material
+	mesh_node.mesh = capsule
+	mesh_node.position.y = 0.9
+	avatar.add_child(mesh_node)
+	add_child(avatar)
+	avatars[peer_id] = avatar
+	last_peer_positions[peer_id] = avatar.position
+
+@rpc("authority", "call_local", "reliable")
+func remove_network_player(peer_id: int) -> void:
+	_remove_avatar(peer_id)
+
+func _remove_avatar(peer_id: int) -> void:
+	if avatars.has(peer_id):
+		avatars[peer_id].queue_free()
+		avatars.erase(peer_id)
+	last_peer_positions.erase(peer_id)
+
+func _submit_position(peer_id: int, pos: Vector3, yaw: float) -> void:
+	if multiplayer.is_server():
+		_apply_and_broadcast_position(peer_id, pos, yaw)
+	else:
+		rpc_id(1, "_receive_player_position", peer_id, pos, yaw)
+
+@rpc("any_peer", "call_remote", "unreliable")
+func _receive_player_position(peer_id: int, pos: Vector3, yaw: float) -> void:
+	if not multiplayer.is_server() or multiplayer.get_remote_sender_id() != peer_id:
+		return
+	if absf(pos.x) > 20.0 or absf(pos.z) > 32.0 or pos.y < -2.0 or pos.y > 8.0:
+		return
+	var previous: Vector3 = last_peer_positions.get(peer_id, pos)
+	if previous.distance_to(pos) > 5.0:
+		return
+	_apply_and_broadcast_position(peer_id, pos, yaw)
+
+func _apply_and_broadcast_position(peer_id: int, pos: Vector3, yaw: float) -> void:
+	if not avatars.has(peer_id):
+		return
+	last_peer_positions[peer_id] = pos
+	avatars[peer_id].position = pos
+	avatars[peer_id].rotation.y = yaw
+	rpc("_broadcast_player_position", peer_id, pos, yaw)
+
+@rpc("authority", "call_remote", "unreliable")
+func _broadcast_player_position(peer_id: int, pos: Vector3, yaw: float) -> void:
+	if not avatars.has(peer_id):
+		return
+	avatars[peer_id].position = avatars[peer_id].position.lerp(pos, 0.65)
+	avatars[peer_id].rotation.y = yaw

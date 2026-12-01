@@ -1,6 +1,6 @@
 # FPS Ultra — prototype FPS jouable (Godot 4)
 
-Prototype en cours : le projet fournit une petite arène jouable et des systèmes de base. Les décors/armes/ennemis sont des formes procédurales de remplacement, pas des assets AAA.
+Prototype en cours : petite arène jouable, systèmes FPS de base, trois variantes de blockout, et premier mode de connexion LAN expérimental. Les formes sont procédurales; ce n'est pas un jeu AAA fini.
 
 ## Lancer
 1. Installer Godot 4.
@@ -19,14 +19,16 @@ Prototype en cours : le projet fournit une petite arène jouable et des système
 - **M** : changer entre trois blockouts de cartes
 - **Échap** : libérer la souris
 
-## Inclus dans ce prototype
-- Déplacement FPS, visée ADS, recul visuel, bob léger de l'arme, endurance, santé, munitions et rechargement.
-- Fusil et pistolet avec cadence, dégâts, dispersion et capacité distincts.
-- Quatre ennemis avec poursuite, ligne de vue, tir et déplacement latéral/retrait rudimentaires.
-- Trois variantes de carte blockout; quelques caisses/débris sont destructibles par les tirs.
-- HUD, victoire/défaite et redémarrage.
+## Réseau LAN (prototype)
+Dans le panneau en haut à droite, un joueur clique **Héberger** et les autres entrent l'adresse IP locale de l'hôte puis cliquent **Rejoindre**. Le port UDP 2456 doit être accessible sur le réseau local et autorisé par le pare-feu.
 
-## À faire pour la suite
-Ce dépôt ne contient pas encore d'assets 3D/sonores, d'animations d'articulations, d'IA utilisant NavigationAgent3D et couverture tactique, de campagnes/modes, d'effets météo, de destruction physique, ni de multijoueur. Le son réel, les modèles/animations et les cartes détaillées nécessitent des ressources à ajouter et des tests dans Godot. Le multijoueur doit être conçu à part (architecture réseau, réplication, validation serveur, tests) et n'est pas activé dans cette version.
+Cette première intégration ENet synchronise la présence et la position des capsules des joueurs. Elle ne synchronise pas encore les tirs, dégâts, ennemis, armes, changement de carte, ni les conditions de victoire. Ce n'est pas un système prêt pour Internet/production; il faut ajouter réplication serveur autoritaire, validation complète, interpolation, reconnexion et tests réseau avant de l'exposer à des inconnus.
 
-C'est un prototype de départ extensible; il n'est pas réaliste de promettre une qualité AAA complète avec quelques scripts procéduraux.
+## Améliorations techniques de cette étape
+- Brouillard atmosphérique et éclairage avec ombres.
+- Sons synthétiques temporaires pour les tirs et le rechargement (pas des enregistrements réalistes).
+- Feedback d'arme avec ADS, recul visuel, balancement à la marche et animation de rechargement simplifiée.
+- Lobby LAN expérimental et capsules distantes.
+
+## Limites / ressources à ajouter
+Le dépôt ne contient pas de modèles 3D haute résolution, textures PBR, enregistrements audio réalistes, rig/animations avancées ni effets AAA. Il faut intégrer des assets avec licences compatibles et remplacer les placeholders. Le renderer actuel est Compatibility pour favoriser la compatibilité; pas de ray tracing activé. Aucun test de build Godot n'a été exécuté dans cette modification.

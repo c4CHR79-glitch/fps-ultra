@@ -8,10 +8,13 @@ const WALK_SPEED := 5.2
 const SPRINT_SPEED := 8.0
 const CROUCH_SPEED := 2.8
 const MOUSE_SENSITIVITY := 0.0018
+const AUDIO_FACTORY = preload("res://scripts/audio_factory.gd")
 
 var camera: Camera3D
 var collision: CollisionShape3D
 var weapon_model: Node3D
+var shot_audio: AudioStreamPlayer3D
+var reload_audio: AudioStreamPlayer3D
 var health := 100.0
 var stamina := 100.0
 var is_dead := false
@@ -20,6 +23,8 @@ var pitch := 0.0
 var fire_cooldown := 0.0
 var reload_time := 0.0
 var bob_time := 0.0
+var recoil_offset := 0.0
+var network_sync_timer := 0.0
 var magazine := 30
 var reserve_ammo := 120
 var weapon_index := 0
@@ -55,6 +60,16 @@ func _ready() -> void:
 	gun_mesh.material = gun_material
 	gun.mesh = gun_mesh
 	weapon_model.add_child(gun)
+
+	shot_audio = AudioStreamPlayer3D.new()
+	shot_audio.stream = AUDIO_FACTORY.make_shot()
+	shot_audio.volume_db = -4.0
+	shot_audio.max_distance = 55.0
+	add_child(shot_audio)
+	reload_audio = AudioStreamPlayer3D.new()
+	reload_audio.stream = AUDIO_FACTORY.make_reload()
+	reload_audio.volume_db = -8.0
+	add_child(reload_audio)
 
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_emit_stats()
@@ -97,10 +112,15 @@ func _process(delta: float) -> void:
 	var moving := Vector2(velocity.x, velocity.z).length() > 0.2 and is_on_floor()
 	if moving:
 		bob_time += delta * (13.0 if Input.is_key_pressed(KEY_SHIFT) else 8.0)
-	weapon_model.position.y = move_toward(weapon_model.position.y, -0.23 + (sin(bob_time) * 0.012 if moving else 0.0), delta * 0.2)
-	weapon_model.position.z = move_toward(weapon_model.position.z, -0.47 + (0.18 if reload_time > 0.0 else 0.0), delta * 0.9)
+	var ads_x := 0.13 if aiming else 0.27
+	var ads_y := -0.18 if aiming else -0.23
+	var reload_drop := 0.2 * sin((1.8 - reload_time) * 4.0) if reload_time > 0.0 else 0.0
+	weapon_model.position.x = move_toward(weapon_model.position.x, ads_x, delta * 1.7)
+	weapon_model.position.y = move_toward(weapon_model.position.y, ads_y + (sin(bob_time) * 0.012 if moving else 0.0) + reload_drop, delta * 1.7)
+	weapon_model.position.z = move_toward(weapon_model.position.z, -0.47 + recoil_offset + (0.08 if reload_time > 0.0 else 0.0), delta * 2.8)
 	weapon_model.rotation.x = move_toward(weapon_model.rotation.x, 0.0, delta * 4.0)
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	recoil_offset = move_toward(recoil_offset, 0.0, delta * 0.42)
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == MOUSE_MODE_CAPTURED:
 		_try_fire(aiming)
 
 func _physics_process(delta: float) -> void:
@@ -153,14 +173,16 @@ func _try_fire(aiming: bool) -> void:
 		var hit: Object = result.collider
 		if hit.has_method("take_damage"):
 			hit.take_damage(float(weapon.damage))
-	weapon_model.position.z = -0.36
-	weapon_model.rotation.x = -float(weapon.kick)
+	shot_audio.play()
+	recoil_offset = minf(recoil_offset + 0.09, 0.22)
+	weapon_model.rotation.x = -float(weapon.kick) * 3.0
 	_emit_stats()
 
 func _start_reload() -> void:
 	if reload_time > 0.0 or magazine >= int(weapons[weapon_index].capacity) or reserve_ammo <= 0 or is_dead:
 		return
 	reload_time = float(weapons[weapon_index].reload)
+	reload_audio.play()
 
 func _switch_weapon(index: int) -> void:
 	if index == weapon_index or index < 0 or index >= weapons.size() or is_dead:
